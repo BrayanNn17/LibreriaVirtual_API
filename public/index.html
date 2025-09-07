@@ -1,0 +1,175 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Libreria Virtual</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 900px; margin: 20px auto; }
+    input, select { padding: 6px; margin: 4px; }
+    button { padding: 6px 12px; margin: 4px; }
+    .book { border: 1px solid #ddd; padding: 8px; margin: 6px 0; }
+    .controls { margin-top: 12px; }
+  </style>
+</head>
+<body>
+
+  <section id="auth">
+    <h2>Inicio de sesión</h2>
+    <input id="username" placeholder="username" />
+    <input id="password" placeholder="password" type="password" />
+    <button id="btnRegister">Registrarse</button>
+    <button id="btnLogin">Loguearse</button>
+    <p id="authMsg"></p>
+  </section>
+
+  <section id="books-section">
+    <h2>Libros</h2>
+    <div class="controls">
+      <input id="q" placeholder="Buscar titulo/autor" />
+      <select id="filterestado">
+        <option value="">Todos</option>
+        <option value="disponible">disponible</option>
+        <option value="reservado">reservado</option>
+      </select>
+      <button id="btnSearch">Buscar</button>
+        </div>
+
+    <h3>Crear libro</h3>
+    <input id="titulo" placeholder="titulo" />
+    <input id="autor" placeholder="autor" />
+    <input id="anio" placeholder="año de publicacion" type="number" />
+    <select id="estado">
+        <option value="disponible">disponible</option>
+        <option value="reservado">reservado</option>
+    </select>
+    <button id="btnCreate">Crear Libro</button>
+
+    <div id="booksList"></div>
+  </section>
+
+  <script>
+    const base = '/api';
+    let token = localStorage.getItem('token') || null;
+    const authMsg = document.getElementById('authMsg');
+
+    function setToken(t,username) {
+      token = t;
+      if (t) localStorage.setItem('token', t);
+      else localStorage.removeItem('token');
+      authMsg.textContent = token ? 'Autenticado '+ username : 'No autenticado';
+    }
+    setToken(token);
+
+    async function api(path, method='GET', body=null, auth=true) {
+      const headers = { 'Content-Type': 'application/json' };
+      if (auth && token) headers['Authorization'] = 'Bearer ' + token;
+      const res = await fetch(base + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw { status: res.status, body: json };
+      return json;
+    }
+
+    document.getElementById('btnRegister').onclick = async () => {
+      try {
+        const u = document.getElementById('username').value;
+        const p = document.getElementById('password').value;
+        const r = await api('/auth/register', 'POST', { username: u, password: p }, false);
+        alert('usuario registrado: ' + r.username);
+      } catch (e) { alert('Error: ' + JSON.stringify(e.body || e)); }
+    };
+    document.getElementById('btnLogin').onclick = async () => {
+      try {
+        const u = document.getElementById('username').value;
+        const p = document.getElementById('password').value;
+        const r = await api('/auth/login', 'POST', { username: u, password: p }, false);
+        setToken(r.token,u);
+        alert('Has iniciado sesion correctamente');
+      } catch (e) { alert('Error: ' + JSON.stringify(e.body || e)); }
+    };
+
+    async function loadBooks() {
+      const q = document.getElementById('q').value;
+      const estado = document.getElementById('filterestado').value;
+      const params = new URLSearchParams();
+      if (q) params.set('q', q);
+      if (estado) params.set('estado', estado);
+      const list = await api('/books?' + params.toString(), 'GET', null, false);
+      render(list);
+    }
+    document.getElementById('btnSearch').onclick = loadBooks;
+
+    async function createBook() {
+      try {
+        const titulo = document.getElementById('titulo').value;
+        const autor = document.getElementById('autor').value;
+        const anio = Number(document.getElementById('anio').value) || undefined;
+        const estado = document.getElementById('estado').value;
+        const res = await api('/books', 'POST', { titulo, autor, anio, estado }, true);
+        alert('Created: ' + res._id);
+        loadBooks();
+      } catch (e) { alert('Err: ' + JSON.stringify(e.body || e)); }
+    }
+    document.getElementById('btnCreate').onclick = createBook;
+
+    function render(books) {
+      const container = document.getElementById('booksList');
+      container.innerHTML = '';
+      books.forEach(b => {
+        const div = document.createElement('div');
+        div.className = 'book';
+        div.innerHTML = `
+          <strong>${b.titulo}</strong> — ${b.autor} (${b.anio || '—'}) <br/>
+          estado: <em>${b.estado}</em> <br/>
+          <button data-id="${b._id}" class="btnEdit">Editar</button>
+          <button data-id="${b._id}" data-title="${b.titulo}" class="btnDel">Eliminar</button>
+        `;
+        container.appendChild(div);
+      });
+
+      document.querySelectorAll('.btnDel').forEach(btn => {
+        btn.onclick = async (e) => {
+          console.log(e)
+          if (!confirm('Seguro de querer eliminar el libro '+ e.target.dataset.title+' ?')) return;
+          try {
+            await api('/books/' + e.target.dataset.id, 'DELETE', null, true);
+            loadBooks();
+          } catch (err) { alert('Error: ' + JSON.stringify(err.body || err)); }
+        };
+      });
+
+      
+  document.querySelectorAll('.btnEdit').forEach(btn => {
+    btn.onclick = async (e) => {
+    const id = e.target.dataset.id;
+
+    const titulo = prompt('Ingresa el nuevo título del libro');
+    const autor = prompt('Ingresa el autor del libro');
+    const anio = prompt('Ingresa el año de publicación del libro');
+    const estado = prompt('Ingresa el estado actual del libro');
+
+    const updateData = {};
+    if (titulo && titulo.trim() !== '') updateData.titulo = titulo.trim();
+    if (autor && autor.trim() !== '') updateData.autor = autor.trim();
+    if (anio && anio.trim() !== '') updateData.anio = Number(anio);
+    if (estado && estado.trim() !== '') updateData.estado = estado.trim();
+
+    if (Object.keys(updateData).length === 0) {
+      alert('No se ingresaron datos para actualizar');
+      return;
+    }
+
+    try {
+      await api('/books/' + id, 'PUT', updateData, true);
+      loadBooks();
+      alert('Libro actualizado correctamente');
+    } catch (err) {
+      alert('Error: ' + JSON.stringify(err.body || err));
+    }
+  };
+});
+    }
+
+    loadBooks();
+  </script>
+</body>
+</html>
